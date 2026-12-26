@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { contentBank } from "@/lib/content-bank";
+import { supabase, supabaseConfigured } from "@/lib/supabase";
 
 type Role = "admin" | "teacher" | "student";
 type Level = "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
@@ -18,6 +19,7 @@ type Submission = { id: string; exerciseId: string; student: string; answers: st
 type User = { id: string; name: string; email: string; role: Role; active: boolean };
 type Notice = { id: string; title: string; body: string; date: string; read: boolean; submissionId?: string };
 type Store = { exercises: Exercise[]; submissions: Submission[]; users: User[]; notices: Notice[]; activeUser: string };
+type Account = { id: string; name: string; email: string; role: Role };
 
 const levels: Level[] = ["A1", "A2", "B1", "B2", "C1", "C2"];
 const initial: Store = {
@@ -44,6 +46,8 @@ const key = "englr-workspace-v1";
 export default function Home() {
   const [data, setData] = useState<Store>(initial);
   const [ready, setReady] = useState(false);
+  const [authChecking, setAuthChecking] = useState(true);
+  const [account, setAccount] = useState<Account | null>(null);
   const [page, setPage] = useState("Overview");
   const [modal, setModal] = useState<"exercise" | "user" | "notifications" | null>(null);
   const [activeExercise, setActiveExercise] = useState<string | null>(null);
@@ -57,11 +61,39 @@ export default function Home() {
     try { const saved = localStorage.getItem(key); if (saved) { const parsed = JSON.parse(saved) as Store; setData({ ...parsed, activeUser: "student-1", exercises: (parsed.exercises ?? []).filter((exercise) => exercise.id !== "ex-1" && exercise.id !== "ex-2" && Array.isArray(exercise.questions) && exercise.questions.length >= 8) }); } } catch { /* Start with an empty in-memory workspace if browser storage is unavailable. */ }
     setReady(true);
   }, []);
+  useEffect(() => {
+    if (!supabase) { setAuthChecking(false); return; }
+    let alive = true;
+    async function restoreAccount(userId: string) {
+      const { data: profile, error } = await supabase!.from("profiles").select("id, full_name, role").eq("id", userId).single();
+      if (!alive) return;
+      if (error || !profile || !["student", "teacher", "admin"].includes(profile.role)) {
+        await supabase!.auth.signOut();
+        setAccount(null);
+      } else {
+        const nextAccount: Account = { id: profile.id, name: profile.full_name, email: "", role: profile.role as Role };
+        setAccount(nextAccount);
+        setData((current) => ({ ...current, activeUser: profile.id, users: [...current.users.filter((candidate) => candidate.id !== profile.id), { id: profile.id, name: profile.full_name, email: "", role: profile.role as Role, active: true }] }));
+      }
+      setAuthChecking(false);
+    }
+    void supabase.auth.getSession().then(({ data: sessionData }) => {
+      if (!alive) return;
+      if (sessionData.session) void restoreAccount(sessionData.session.user.id);
+      else setAuthChecking(false);
+    });
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!alive) return;
+      if (session) window.setTimeout(() => { if (alive) void restoreAccount(session.user.id); }, 0);
+      else { setAccount(null); setAuthChecking(false); }
+    });
+    return () => { alive = false; listener.subscription.unsubscribe(); };
+  }, []);
   useEffect(() => { if (ready) { try { localStorage.setItem(key, JSON.stringify(data)); } catch { setToast("Browser storage is full. Clear old workspace data."); } } }, [data, ready]);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(""), 3000); return () => clearTimeout(t); }, [toast]);
 
-  const user = data.users.find((u) => u.id === data.activeUser) ?? data.users[0];
-  const userRole = user.role;
+  const user = account ? data.users.find((u) => u.id === account.id) ?? { id: account.id, name: account.name, email: account.email, role: account.role, active: true } : data.users[0];
+  const userRole = account?.role ?? user.role;
   const allExercises = useMemo(() => [...contentBank as Exercise[], ...data.exercises], [data.exercises]);
   const active = allExercises.find((e) => e.id === activeExercise) ?? null;
   const myExercises = useMemo(() => userRole === "student" ? allExercises.filter((e) => e.published && (e.id.startsWith("bank-") || e.assigned.includes(user.id))) : allExercises, [allExercises, user.id, userRole]);
@@ -72,6 +104,24 @@ export default function Home() {
   const visibleExercises = myExercises.filter((e) => (filter === "All" || e.type === filter) && (levelFilter === "All levels" || e.level === levelFilter) && `${e.title} ${e.level} ${e.type}`.toLowerCase().includes(query.toLowerCase()));
 
   function flash(message: string) { setToast(message); }
+  async function authenticate(mode: "sign-in" | "sign-up", values: { name: string; email: string; password: string }) {
+    if (!supabase) return { error: "Account sign-in is not configured yet. Add the Supabase URL and publishable key to the app environment." };
+    const result = mode === "sign-in"
+      ? await supabase.auth.signInWithPassword({ email: values.email, password: values.password })
+      : await supabase.auth.signUp({ email: values.email, password: values.password, options: { data: { full_name: values.name } } });
+    if (result.error) return { error: result.error.message };
+    if (!result.data.session || !result.data.user) return { message: "Check your email to confirm the account, then sign in." };
+    const { data: profile, error } = await supabase.from("profiles").select("id, full_name, role").eq("id", result.data.user.id).single();
+    if (error || !profile) return { error: "Your account was created, but its profile is not ready yet. Try signing in again shortly." };
+    const nextAccount: Account = { id: profile.id, name: profile.full_name, email: result.data.user.email ?? values.email, role: profile.role as Role };
+    setAccount(nextAccount);
+    setData((current) => ({ ...current, activeUser: nextAccount.id, users: [...current.users.filter((candidate) => candidate.id !== nextAccount.id), { ...nextAccount, active: true }] }));
+    return {};
+  }
+  async function signOut() {
+    if (supabase) await supabase.auth.signOut();
+    setAccount(null); setPage("Overview"); setActiveExercise(null);
+  }
   function submitExercise() {
     if (!active) return;
     if (answers.length < active.questions.length || answers.some((a) => !a.trim())) { flash("Answer every question before submitting."); return; }
@@ -97,11 +147,17 @@ export default function Home() {
     const ex: Exercise = { id: crypto.randomUUID(), title, description: String(form.get("description") ?? "").trim(), level: String(form.get("level")) as Level, type, passage, ...(type === "Listening" ? { audioText: passage } : {}), questions, published: form.get("publish") === "on", due: String(form.get("due") ?? ""), assigned: data.users.filter((u) => u.role === "student").map((u) => u.id), created: now() };
     setData((d) => ({ ...d, exercises: [ex, ...d.exercises] })); setModal(null); setPage("Exercises"); flash(ex.published ? "Exercise published and assigned to students." : "Draft saved.");
   }
-  function createUser(form: FormData) {
+  async function createUser(form: FormData) {
     const name = String(form.get("name") ?? "").trim(); const email = String(form.get("email") ?? "").trim();
     if (!name || !email) { flash("Name and email are required."); return; }
-    const next: User = { id: crypto.randomUUID(), name, email, role: String(form.get("role")) as Role, active: true };
-    setData((d) => ({ ...d, users: [...d.users, next] })); setModal(null); flash(`${name} added to this workspace.`);
+    if (!supabase) { flash("Account invitations need Supabase configured."); return; }
+    const role = String(form.get("role")) as "student" | "teacher";
+    const { data: sessionData } = await supabase.auth.getSession();
+    const response = await fetch("/api/admin/invite", { method: "POST", headers: { "Content-Type": "application/json", ...(sessionData.session ? { Authorization: `Bearer ${sessionData.session.access_token}` } : {}) }, body: JSON.stringify({ name, email, role }) });
+    const result = await response.json() as { id?: string; error?: string };
+    if (!response.ok || !result.id) { flash(result.error ?? "Could not invite this account."); return; }
+    const next: User = { id: result.id, name, email, role, active: true };
+    setData((d) => ({ ...d, users: [...d.users, next] })); setModal(null); flash(`Invitation sent to ${email}. They can set their own password from the email.`);
   }
   function markRead(id?: string) { setData((d) => ({ ...d, notices: d.notices.map((n) => id ? n.id === id ? { ...n, read: true } : n : { ...n, read: true }) })); }
   function setFeedback(id: string, feedback: string, score?: number) { setData((d) => ({ ...d, submissions: d.submissions.map((s) => s.id === id ? { ...s, feedback, ...(score === undefined ? {} : { score: Math.max(0, Math.min(s.max, score)) }), graded: true } : s) })); }
@@ -109,6 +165,9 @@ export default function Home() {
 
   const roleLabel = userRole[0].toUpperCase() + userRole.slice(1);
   const title = active ? active.title : page;
+  if (authChecking || !ready) return <div className="grid min-h-screen place-items-center bg-[#f6f7fb] px-5"><div className="loading-card">Checking your account…</div></div>;
+  if (!supabaseConfigured) return <AccountSetup />;
+  if (!account) return <AuthScreen onAuthenticate={authenticate} />;
   return <div className="min-h-screen bg-[#f6f7fb] text-[#1e2438]">
     <aside className="sidebar fixed inset-y-0 left-0 z-30 flex w-[250px] flex-col border-r border-[#e8eaf2] bg-white px-4">
       <div className="flex h-[78px] items-center px-2"><Logo /></div>
@@ -120,7 +179,7 @@ export default function Home() {
       <nav className="space-y-1">{navItems[userRole].map(({ label, icon: Icon }) => <button key={label} onClick={() => { setPage(label); setActiveExercise(null); }} className={`nav-link ${page === label && !active ? "selected" : ""}`}><Icon size={18} strokeWidth={1.9} />{label}{label === "Submissions" && data.submissions.filter((s) => !s.graded).length > 0 && <span className="ml-auto rounded-full bg-[#fff2df] px-2 py-0.5 text-[10px] text-[#b96b16]">{data.submissions.filter((s) => !s.graded).length}</span>}</button>)}</nav>
       <div className="mt-auto border-t border-[#eceef4] py-4">
         <div className="mb-4 flex items-center gap-3 px-2"><div className="avatar">{user.name.split(" ").map((n) => n[0]).join("")}</div><div className="min-w-0"><p className="truncate text-sm font-bold">{user.name}</p><p className="text-xs text-[#969bad]">{roleLabel} account</p></div></div>
-        <button className="nav-link" onClick={() => flash("This local workspace has no account session to sign out of.")}><LogOut size={17} />Sign out</button>
+        <button className="nav-link" onClick={() => void signOut()}><LogOut size={17} />Sign out</button>
       </div>
     </aside>
     <main className="min-h-screen pl-[250px]">
@@ -141,6 +200,27 @@ export default function Home() {
     {modal === "notifications" && <Modal title="Notifications" onClose={() => setModal(null)}><div className="mb-4 flex justify-end"><button className="text-xs font-semibold text-[#6567d8]" onClick={() => markRead()}>Mark all as read</button></div><div className="space-y-2">{data.notices.length ? data.notices.map((n) => <button key={n.id} onClick={() => { markRead(n.id); setModal(null); setPage("Submissions"); }} className={`notice-row ${n.read ? "opacity-70" : ""}`}><span className={`mt-1 h-2 w-2 shrink-0 rounded-full ${n.read ? "bg-[#cdd0dc]" : "bg-[#6466dc]"}`}/><span className="flex-1"><b className="block text-sm">{n.title}</b><span className="mt-1 block text-xs leading-5 text-[#777c91]">{n.body}</span><span className="mt-2 block text-[10px] text-[#a2a6b5]">{new Date(n.date).toLocaleString()}</span></span><ArrowRight size={15} className="text-[#a3a6b4]"/></button>) : <Empty title="All caught up" description="New submission notifications will appear here."/>}</div></Modal>}
     {toast && <div role="status" className="toast"><CheckCircle2 size={17}/>{toast}<button aria-label="Dismiss notification" onClick={() => setToast("")}><X size={15}/></button></div>}
   </div>;
+}
+
+function AccountSetup() {
+  return <main className="grid min-h-screen place-items-center bg-[#f6f7fb] px-5 py-10 text-[#1e2438]"><section className="w-full max-w-xl rounded-3xl border border-[#e8eaf2] bg-white p-7 shadow-sm"><div className="mb-6 flex items-center gap-3"><Logo/><span className="rounded-full bg-[#fff4e5] px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-[#a76a20]">Setup needed</span></div><h1 className="text-2xl font-bold">Set up secure accounts</h1><p className="mt-2 text-sm leading-6 text-[#777d91]">ENGLR now uses Supabase email and password sign-in. Passwords are entered in the app and handled by Supabase; don’t send passwords in chat.</p><ol className="mt-5 list-decimal space-y-3 pl-5 text-sm leading-6 text-[#555b70]"><li>Create a Supabase project and add the URL and publishable key from <code>.env.example</code> to local and Render environment variables.</li><li>Keep <code>SUPABASE_SERVICE_ROLE_KEY</code> server-only. Never add its value to a <code>NEXT_PUBLIC_</code> variable.</li><li>Run <code>supabase/schema.sql</code> in the Supabase SQL editor. Sign up the owner, then promote that account to admin using the SQL example at the bottom of the file.</li></ol><p className="mt-5 rounded-xl bg-[#f4f5ff] p-3 text-xs leading-5 text-[#686a9a]">After setup, new sign-ups are students. An admin invites teachers and students; each invitee sets their own password from the email invite.</p></section></main>;
+}
+
+function AuthScreen({ onAuthenticate }: { onAuthenticate: (mode: "sign-in" | "sign-up", values: { name: string; email: string; password: string }) => Promise<{ error?: string; message?: string }> }) {
+  const [mode, setMode] = useState<"sign-in" | "sign-up">("sign-in");
+  const [pending, setPending] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const [error, setError] = useState("");
+  async function submit(form: FormData) {
+    setPending(true); setError(""); setFeedback("");
+    try {
+      const result = await onAuthenticate(mode, { name: String(form.get("name") ?? "").trim(), email: String(form.get("email") ?? "").trim(), password: String(form.get("password") ?? "") });
+      if (result.error) setError(result.error);
+      if (result.message) setFeedback(result.message);
+    } catch { setError("Could not reach the account service. Check your connection and try again."); }
+    finally { setPending(false); }
+  }
+  return <main className="grid min-h-screen place-items-center bg-[#f6f7fb] px-5 py-10 text-[#1e2438]"><section className="w-full max-w-md rounded-3xl border border-[#e8eaf2] bg-white p-7 shadow-sm"><div className="mb-7"><Logo/><p className="mt-5 text-[10px] font-bold uppercase tracking-[.14em] text-[#6567d8]">ENGLISH LEARNING WORKSPACE</p><h1 className="mt-2 text-2xl font-bold">{mode === "sign-in" ? "Sign in to ENGLR" : "Create a student account"}</h1><p className="mt-1 text-sm text-[#858a9c]">{mode === "sign-in" ? "Use the email and password for your account." : "New accounts start as students. An admin assigns teacher access."}</p></div><form action={submit} className="space-y-4">{mode === "sign-up" && <label className="form-label">Full name<input autoComplete="name" required name="name" className="form-input" placeholder="Your name"/></label>}<label className="form-label">Email<input autoComplete="email" required name="email" type="email" className="form-input" placeholder="you@example.com"/></label><label className="form-label">Password<input autoComplete={mode === "sign-in" ? "current-password" : "new-password"} required minLength={8} name="password" type="password" className="form-input" placeholder="At least 8 characters"/></label>{error && <p role="alert" className="rounded-xl bg-[#fff1f1] p-3 text-xs leading-5 text-[#b4525d]">{error}</p>}{feedback && <p role="status" className="rounded-xl bg-[#edf9f3] p-3 text-xs leading-5 text-[#327d5c]">{feedback}</p>}<button disabled={pending} className="primary-btn w-full justify-center disabled:opacity-60">{pending ? "Please wait…" : mode === "sign-in" ? "Sign in" : "Create student account"}</button></form><button onClick={() => { setMode(mode === "sign-in" ? "sign-up" : "sign-in"); setError(""); setFeedback(""); }} className="mt-5 w-full text-center text-xs font-semibold text-[#6567d8]">{mode === "sign-in" ? "New here? Create an account" : "Already have an account? Sign in"}</button></section></main>;
 }
 
 function PageHeading({ title, subtitle, action }: { title: string; subtitle: string; action?: React.ReactNode }) { return <div className="mb-6 flex items-end justify-between gap-4"><div><h2 className="text-2xl font-bold tracking-[-.035em]">{title}</h2><p className="mt-1.5 text-sm text-[#858a9d]">{subtitle}</p></div>{action}</div>; }
@@ -184,5 +264,5 @@ function ReportsPage({ submissions, exercises, users, role }: { submissions: Sub
 
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) { return <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}><div role="dialog" aria-modal="true" aria-label={title} className="modal-card"><div className="modal-head"><div><span className="eyebrow">ENGLR WORKSPACE</span><h2 className="mt-1 text-xl font-bold">{title}</h2></div><button className="icon-close" onClick={onClose} aria-label="Close"><X size={17}/></button></div>{children}</div></div>; }
 function ExerciseForm({ onSubmit }: { onSubmit: (form: FormData) => void }) { return <form action={onSubmit} className="space-y-3"><div className="grid grid-cols-2 gap-3"><label className="form-label col-span-2">Exercise title<input required name="title" className="form-input" placeholder="e.g. A weekend in Brighton"/></label><label className="form-label">Category<select name="type" className="form-input"><option>Listening</option><option>Reading</option></select></label><label className="form-label">CEFR level<select name="level" className="form-input">{levels.map((l) => <option key={l}>{l}</option>)}</select></label></div><label className="form-label">Short instructions<input name="description" className="form-input" placeholder="What should students focus on?"/></label><label className="form-label">Passage<textarea required name="passage" className="form-input min-h-[130px]" placeholder="Write the complete passage. Listening activities use spoken audio generated from this text."/></label><div className="rounded-xl bg-[#f4f5ff] p-3 text-xs leading-5 text-[#686a9a]">Every activity needs 8 passage-based questions. Listening audio is spoken automatically from the passage, so no sound file is needed.</div><div className="space-y-3"><p className="eyebrow">8 QUESTIONS</p>{Array.from({ length: 8 }, (_, index) => <div key={index} className="rounded-xl border border-[#eceef4] p-3"><b className="mb-2 block text-xs text-[#666b80]">Question {index + 1}</b><label className="form-label">Prompt<input required name={`question${index + 1}`} className="form-input" placeholder="Ask about a fact in the passage"/></label><label className="form-label mt-2">Answer options <span className="font-normal text-[#a0a4b2]">(comma separated; leave blank for a typed answer)</span><input name={`options${index + 1}`} className="form-input" placeholder="Correct answer, Other choice, Another choice"/></label><label className="form-label mt-2">Correct answer<input required name={`answer${index + 1}`} className="form-input" placeholder="Exact answer"/></label></div>)}</div><label className="form-label">Deadline (optional)<input name="due" type="date" className="form-input"/></label><label className="flex items-center gap-2 py-1 text-xs font-semibold text-[#63687d]"><input name="publish" type="checkbox" defaultChecked className="accent-[#6567d8]"/> Publish now</label><div className="flex justify-end gap-2 border-t border-[#eff0f5] pt-4"><button type="reset" className="secondary-btn">Reset</button><button className="primary-btn"><Check size={15}/>Save exercise</button></div></form>; }
-function UserForm({ onSubmit }: { onSubmit: (form: FormData) => void }) { return <form action={onSubmit} className="space-y-3"><label className="form-label">Full name<input required name="name" className="form-input" placeholder="Taylor Morgan"/></label><label className="form-label">Email<input required name="email" type="email" className="form-input" placeholder="taylor@example.com"/></label><label className="form-label">Account role<select name="role" className="form-input"><option>student</option><option>teacher</option></select></label><div className="rounded-xl bg-[#fff8ed] p-3 text-xs leading-5 text-[#8f7048]">This creates a local profile only. It does not create sign-in credentials. Classes and projects will determine what a student sees.</div><div className="flex justify-end border-t border-[#eff0f5] pt-4"><button className="primary-btn"><Plus size={15}/>Add profile</button></div></form>; }
+function UserForm({ onSubmit }: { onSubmit: (form: FormData) => void }) { return <form action={onSubmit} className="space-y-3"><label className="form-label">Full name<input required name="name" className="form-input" placeholder="Taylor Morgan"/></label><label className="form-label">Email<input required name="email" type="email" className="form-input" placeholder="taylor@example.com"/></label><label className="form-label">Account role<select name="role" className="form-input"><option>student</option><option>teacher</option></select></label><div className="rounded-xl bg-[#fff8ed] p-3 text-xs leading-5 text-[#8f7048]">ENGLR sends an email invitation. The new account owner sets their own password from that link.</div><div className="flex justify-end border-t border-[#eff0f5] pt-4"><button className="primary-btn"><Plus size={15}/>Send invitation</button></div></form>; }
 function Empty({ title, description }: { title: string; description: string }) { return <div className="empty-state"><span className="empty-icon"><CircleHelp size={18}/></span><b>{title}</b><span>{description}</span></div>; }
