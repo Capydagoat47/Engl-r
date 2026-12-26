@@ -2,11 +2,16 @@
 create table if not exists public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   full_name text not null,
-  role text not null default 'student' check (role in ('student', 'teacher', 'admin')),
+  role text not null default 'student' check (role in ('student', 'teacher', 'admin', 'owner')),
   created_at timestamptz not null default now()
 );
 
+alter table public.profiles drop constraint if exists profiles_role_check;
+alter table public.profiles add constraint profiles_role_check
+  check (role in ('student', 'teacher', 'admin', 'owner'));
+
 alter table public.profiles enable row level security;
+grant select on public.profiles to authenticated;
 
 create or replace function public.current_user_is_admin()
 returns boolean
@@ -17,7 +22,7 @@ set search_path = ''
 as $$
   select exists (
     select 1 from public.profiles
-    where id = (select auth.uid()) and role = 'admin'
+    where id = (select auth.uid()) and role in ('admin', 'owner')
   );
 $$;
 revoke all on function public.current_user_is_admin() from public;
@@ -50,7 +55,7 @@ create trigger on_auth_user_created_profile
   after insert on auth.users
   for each row execute function public.create_student_profile();
 
--- Teacher/admin roles must be assigned by a trusted administrator in SQL.
+-- Owner/teacher/admin roles must be assigned by a trusted administrator in SQL.
 -- Promote the first admin after they sign up:
 -- update public.profiles set role = 'admin'
 -- where id = (select id from auth.users where email = 'owner@example.com');

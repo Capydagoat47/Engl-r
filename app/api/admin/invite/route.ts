@@ -4,8 +4,8 @@ type Role = "student" | "teacher";
 
 export async function POST(request: Request) {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  const serviceRoleKey = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!supabaseUrl || !anonKey || !serviceRoleKey) {
     return Response.json({ error: "Account invitations are not configured on the server." }, { status: 503 });
   }
@@ -25,7 +25,7 @@ export async function POST(request: Request) {
     .select("role")
     .eq("id", caller.id)
     .single();
-  if (callerProfile?.role !== "admin") {
+  if (callerProfile?.role !== "admin" && callerProfile?.role !== "owner") {
     return Response.json({ error: "Only an admin can create accounts." }, { status: 403 });
   }
 
