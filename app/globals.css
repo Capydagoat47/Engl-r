@@ -36,3 +36,16 @@ button:active { transform:scale(.98); }
 .moderation-dialog { position:relative; width:min(100%,440px); border:1px solid #e5e8f2; border-radius:22px; background:#fff; padding:30px; box-shadow:0 30px 90px #05081766; animation:dialog-enter .28s cubic-bezier(.2,.8,.2,1) both; }
 .moderation-exit { position:absolute; top:14px; right:14px; border:0; border-radius:8px; background:#f1f2f7; padding:7px 10px; color:#606579; font-size:10px; font-weight:800; letter-spacing:.08em; }
 @media (prefers-reduced-motion:reduce) { *,*::before,*::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; scroll-behavior:auto !important; transition-duration:.01ms !important; } }
+
+.theme-toggle { display:grid; height:38px; width:38px; flex:none; place-items:center; border:1px solid #e7e9f0; border-radius:12px; background:#fff; color:#4f5dcc; }
+.theme-toggle:hover { transform:rotate(-8deg) scale(1.06); box-shadow:0 5px 16px #1c27501c; }
+html[data-theme="dark"], html[data-theme="dark"] body { background:#0c1220; color:#e8edf7; color-scheme:dark; }
+html[data-theme="dark"] .min-h-screen { background-color:#0c1220 !important; color:#e8edf7 !important; }
+html[data-theme="dark"] .bg-white, html[data-theme="dark"] .sidebar, html[data-theme="dark"] .panel, html[data-theme="dark"] .person-card, html[data-theme="dark"] .modal-card, html[data-theme="dark"] .moderation-dialog, html[data-theme="dark"] .question-card, html[data-theme="dark"] .passage-panel, html[data-theme="dark"] .metric-card, html[data-theme="dark"] .audio-panel, html[data-theme="dark"] .loading-card { background-color:#151e30 !important; border-color:#2c3850 !important; }
+html[data-theme="dark"] header, html[data-theme="dark"] .modal-head { border-color:#2c3850 !important; }
+html[data-theme="dark"] p, html[data-theme="dark"] h1, html[data-theme="dark"] h2, html[data-theme="dark"] h3, html[data-theme="dark"] label, html[data-theme="dark"] .eyebrow { color:#dce4f2; }
+html[data-theme="dark"] .text-\[\#1e2438\], html[data-theme="dark"] .text-\[\#20243a\] { color:#e8edf7 !important; }
+html[data-theme="dark"] .form-input, html[data-theme="dark"] .filter-select, html[data-theme="dark"] input, html[data-theme="dark"] select, html[data-theme="dark"] textarea { background-color:#0f1728 !important; border-color:#34415a !important; color:#e8edf7 !important; }
+html[data-theme="dark"] .theme-toggle { background:#17233a; border-color:#33435f; color:#ffd166; }
+html[data-theme="dark"] .nav-link:hover, html[data-theme="dark"] .notice-row:hover { background:#1d2940 !important; }
+html[data-theme="dark"] .bg-\[\#f5f5ff\], html[data-theme="dark"] .bg-\[\#f2f2ff\], html[data-theme="dark"] .bg-\[\#f4f5ff\] { background-color:#1a2540 !important; }
