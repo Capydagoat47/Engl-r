@@ -49,3 +49,34 @@ html[data-theme="dark"] .form-input, html[data-theme="dark"] .filter-select, htm
 html[data-theme="dark"] .theme-toggle { background:#17233a; border-color:#33435f; color:#ffd166; }
 html[data-theme="dark"] .nav-link:hover, html[data-theme="dark"] .notice-row:hover { background:#1d2940 !important; }
 html[data-theme="dark"] .bg-\[\#f5f5ff\], html[data-theme="dark"] .bg-\[\#f2f2ff\], html[data-theme="dark"] .bg-\[\#f4f5ff\] { background-color:#1a2540 !important; }
+html[data-theme="dark"] header.sticky { background-color:#0c1220 !important; border-color:#202b40 !important; color:#e8edf7 !important; }
+html[data-theme="dark"] header.sticky h1, html[data-theme="dark"] header.sticky span { color:#e8edf7 !important; }
+html[data-theme="dark"] .secondary-btn, html[data-theme="dark"] .icon-close { background-color:#182238 !important; border-color:#34415a !important; color:#e1e8f5 !important; }
+html[data-theme="dark"] .primary-btn { color:#fff !important; }
+html[data-theme="dark"] .person-card .rounded-full { background-color:#202c48 !important; color:#aebaff !important; }
+/* Apply one coordinated dark palette to all utility-colored surfaces. */
+html[data-theme="dark"] [class*="bg-"] { background-color:#101827 !important; background-image:none !important; }
+html[data-theme="dark"] body, html[data-theme="dark"] main, html[data-theme="dark"] aside, html[data-theme="dark"] header,
+html[data-theme="dark"] .panel, html[data-theme="dark"] .person-card, html[data-theme="dark"] .metric-card,
+html[data-theme="dark"] .exercise-card, html[data-theme="dark"] .toolbar, html[data-theme="dark"] .modal-card,
+html[data-theme="dark"] .question-card, html[data-theme="dark"] .passage-panel, html[data-theme="dark"] .audio-panel,
+html[data-theme="dark"] .moderation-dialog, html[data-theme="dark"] .loading-card, html[data-theme="dark"] .notice-row,
+html[data-theme="dark"] .class-row, html[data-theme="dark"] .result-row, html[data-theme="dark"] .score-line {
+  background-color:#101827 !important; color:#e5ebf5 !important; border-color:#26334a !important;
+}
+html[data-theme="dark"] :is(h1,h2,h3,h4,p,span,b,strong,small,label,li,th,td) { color:#e5ebf5; }
+html[data-theme="dark"] .primary-btn { background:linear-gradient(135deg,#696be7,#5153c8) !important; color:#fff !important; }
+html[data-theme="dark"] .secondary-btn, html[data-theme="dark"] .icon-close, html[data-theme="dark"] .answer-option,
+html[data-theme="dark"] .theme-toggle, html[data-theme="dark"] .filter-select {
+  background:#182238 !important; color:#e5ebf5 !important; border-color:#34425b !important;
+}
+html[data-theme="dark"] .exercise-art { background:#17243a !important; color:#aebaff !important; }
+html[data-theme="dark"] .person-avatar, html[data-theme="dark"] .avatar, html[data-theme="dark"] .small-icon,
+html[data-theme="dark"] .audio-orb, html[data-theme="dark"] .question-number, html[data-theme="dark"] .answer-dot {
+  background:#202d48 !important; color:#bac6ff !important; border-color:#3a4965 !important;
+}
+html[data-theme="dark"] .status-done { background:#15372e !important; color:#7be0b8 !important; }
+html[data-theme="dark"] .status-open { background:#202848 !important; color:#bbc3ff !important; }
+html[data-theme="dark"] .status-wait { background:#3a2b18 !important; color:#ffd087 !important; }
+html[data-theme="dark"] input::placeholder, html[data-theme="dark"] textarea::placeholder { color:#8995aa !important; }
+html[data-theme="dark"] .toast { background:#172238 !important; color:#edf2fa !important; border-color:#34425b !important; }
