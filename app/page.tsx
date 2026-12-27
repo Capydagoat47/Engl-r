@@ -5,7 +5,7 @@ import {
   Activity, ArrowDownRight, ArrowRight, Bell, BookOpen, Check, CheckCircle2, Ban, UserX, TriangleAlert,
   CircleHelp, Clock3, FileText, Filter, Headphones, Play, RotateCcw, Square, Volume2,
   LayoutDashboard, LogOut, Menu, Plus, Search, ShieldCheck,
-  Sparkles, Users, X, GraduationCap, BarChart3, ClipboardCheck, Moon, Sun,
+  Sparkles, Users, X, GraduationCap, BarChart3, ClipboardCheck, Moon, Sun, Trash2,
 } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { contentBank, contentTotals } from "@/lib/content-bank";
@@ -21,6 +21,7 @@ type Notice = { id: string; title: string; body: string; date: string; read: boo
 type Store = { exercises: Exercise[]; submissions: Submission[]; users: User[]; notices: Notice[]; activeUser: string };
 type Account = { id: string; name: string; email: string; role: Role };
 type ModerationNotice = { id: string; kind: "warning" | "kick" | "ban"; message: string };
+type ClassGroup = { id: string; name: string; studentIds: string[]; createdAt: string };
 
 const levels: Level[] = ["A1", "A2", "B1", "B2", "C1", "C2"];
 const initial: Store = {
@@ -328,7 +329,73 @@ function PeoplePage({ users, role, onAdd, onModerate }: { users: User[]; role: R
 function ModerationPopup({ notice, onExit }: { notice: ModerationNotice; onExit: () => void }) {
   const title = notice.kind === "ban" ? "Account banned" : notice.kind === "kick" ? "Sign-out required" : "Administrator warning";
   return <div className="moderation-overlay"><section role="alertdialog" aria-modal="true" aria-labelledby="moderation-title" className="moderation-dialog"><button className="moderation-exit" onClick={onExit}>EXIT</button><TriangleAlert className="mb-3 text-amber-500" size={26}/><h2 id="moderation-title" className="text-xl font-bold">{title}</h2><p className="mt-3 text-sm leading-6 text-[#62677b]">{notice.message}</p><button className="primary-btn mt-5 w-full justify-center" onClick={onExit}>Exit</button></section></div>;
-}function ClassesPage({ users }: { users: User[] }) { const [name, setName] = useState(""); const [classes, setClasses] = useState<string[]>([]); return <><PageHeading title="Classes" subtitle="Organize students into learning groups."/><div className="panel max-w-2xl"><h3 className="font-bold">Create a class</h3><p className="mb-4 mt-1 text-xs text-[#8a8fa1]">Class groups are stored for this browser workspace.</p><form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (name.trim()) { setClasses([...classes, name.trim()]); setName(""); } }}><input className="form-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Tuesday A2 group"/><button className="primary-btn"><Plus size={15}/>Add class</button></form><div className="mt-4 space-y-2">{classes.map((c, i) => <div className="class-row" key={`${c}-${i}`}><span className="small-icon"><GraduationCap size={16}/></span><b className="flex-1">{c}</b><span className="text-xs text-[#9a9eae]">{users.filter((u) => u.role === "student").length} students</span><button className="text-xs text-[#c26b76]" onClick={() => setClasses(classes.filter((_, j) => i !== j))}>Remove</button></div>)}</div>{!classes.length && <p className="mt-4 text-xs text-[#a0a4b2]">No classes created in this browser yet.</p>}</div></>; }
+}
+function ClassesPage({ users }: { users: User[] }) {
+  const [name, setName] = useState("");
+  const [classes, setClasses] = useState<ClassGroup[]>([]);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [selectedStudents, setSelectedStudents] = useState<string[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const students = users.filter((u) => u.role === "student" && u.active);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("englr-classes-v2");
+      if (saved) {
+        const parsed = JSON.parse(saved) as ClassGroup[];
+        if (Array.isArray(parsed)) setClasses(parsed);
+      }
+    } catch { /* Keep the page usable if browser storage is unavailable. */ }
+    setLoaded(true);
+  }, []);
+
+  useEffect(() => {
+    if (loaded) {
+      try { window.localStorage.setItem("englr-classes-v2", JSON.stringify(classes)); }
+      catch { /* Storage limits should not break class editing. */ }
+    }
+  }, [classes, loaded]);
+
+  function createClass(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const cleanName = name.trim();
+    if (!cleanName) return;
+    setClasses((current) => [{ id: crypto.randomUUID(), name: cleanName, studentIds: [], createdAt: new Date().toISOString() }, ...current]);
+    setName("");
+  }
+  function beginEditing(group: ClassGroup) {
+    setSelectedStudents(group.studentIds);
+    setEditingId(group.id);
+  }
+  function saveStudents(id: string) {
+    setClasses((current) => current.map((group) => group.id === id ? { ...group, studentIds: selectedStudents } : group));
+    setEditingId(null);
+  }
+  function deleteClass(group: ClassGroup) {
+    if (window.confirm(`Delete “${group.name}”? This removes the class and its student list.`)) {
+      setClasses((current) => current.filter((item) => item.id !== group.id));
+      if (editingId === group.id) setEditingId(null);
+    }
+  }
+
+  return <>
+    <PageHeading title="Classes" subtitle="Keep each learning group and its student list in one place." />
+    <section className="panel class-create">
+      <div><h2>Create a class</h2><p>Give the group a name, then add students.</p></div>
+      <form onSubmit={createClass}>
+        <input className="form-input" value={name} onChange={(event) => setName(event.target.value)} maxLength={70} placeholder="For example, Tuesday English group" aria-label="New class name" />
+        <button className="primary-btn" type="submit" disabled={!name.trim()}><Plus size={15} />Create class</button>
+      </form>
+    </section>
+    {classes.length ? <div className="class-grid">{classes.map((group) => <article className="panel class-card" key={group.id}>
+      <div className="class-card-heading"><span className="small-icon"><GraduationCap size={17} /></span><div className="min-w-0"><h2>{group.name}</h2><p>{group.studentIds.length} {group.studentIds.length === 1 ? "student" : "students"}</p></div></div>
+      {editingId === group.id ? <div className="class-student-picker"><p>Select the students in this class.</p>{students.length ? students.map((student) => <label className="class-student-option" key={student.id}><input type="checkbox" checked={selectedStudents.includes(student.id)} onChange={(event) => setSelectedStudents((current) => event.target.checked ? [...current, student.id] : current.filter((id) => id !== student.id))} /><span>{student.name}</span><small>{student.email}</small></label>) : <p className="class-no-students">No student accounts yet. Add students from People first.</p>}<div className="class-edit-actions"><button className="secondary-btn" onClick={() => setEditingId(null)}>Cancel</button><button className="primary-btn" onClick={() => saveStudents(group.id)}>Save students</button></div></div> : <>
+        {group.studentIds.length > 0 && <div className="class-member-list">{group.studentIds.map((id) => users.find((u) => u.id === id)).filter((student): student is User => Boolean(student)).map((student) => <span className="class-member-chip" key={student.id}>{student.name}</span>)}</div>}
+        <div className="class-card-actions"><button className="secondary-btn" onClick={() => beginEditing(group)}><Users size={14} />{group.studentIds.length ? "Edit students" : "Add students"}</button><button className="danger-btn" onClick={() => deleteClass(group)}><Trash2 size={14} />Delete</button></div>
+      </>}
+    </article>)}</div> : <div className="panel class-empty"><span className="small-icon"><GraduationCap size={18} /></span><h2>No classes yet</h2><p>Create a class above. It will stay here when you visit another page or reopen this browser.</p></div>}
+  </>;
+}
 function ReportsPage({ submissions, exercises, users, role }: { submissions: Submission[]; exercises: Exercise[]; users: User[]; role: Role }) { const avg = submissions.length ? Math.round(submissions.reduce((a, s) => a + (s.graded ? s.score / Math.max(s.max, 1) * 100 : 0), 0) / submissions.length) : 0; const done = submissions.length; return <><PageHeading title="Reports & progress" subtitle="A clear view of learning activity recorded in this workspace."/><div className="metric-grid"><Metric label="Average score" value={done ? `${avg}%` : "—"} hint="graded submissions" icon={BarChart3} color="bg-[#efefff] text-[#6567d8]"/><Metric label="Completed work" value={done} hint={`${exercises.length} exercises available`} icon={CheckCircle2} color="bg-[#e8f8f2] text-[#32a982]"/><Metric label="Awaiting grading" value={submissions.filter((s) => !s.graded).length} hint="open responses" icon={Clock3} color="bg-[#fff3e8] text-[#e99a4b]"/></div><div className="panel mt-5"><div className="panel-heading"><div><h3>Score overview</h3><p>Results from submitted exercises</p></div></div>{submissions.length ? <div className="space-y-4">{submissions.map((s) => { const ex = exercises.find((e) => e.id === s.exerciseId); const percent = s.graded ? Math.round(s.score / Math.max(s.max, 1) * 100) : 0; const name = users.find((u) => u.id === s.student)?.name; return <div className="score-line" key={s.id}><div className="flex min-w-0 flex-1 items-center gap-3"><span className="small-icon">{ex?.type === "Listening" ? <Headphones size={16}/> : <BookOpen size={16}/>}</span><span className="min-w-0"><b className="block truncate">{ex?.title ?? "Exercise"}</b><small>{role === "student" ? ex?.type : name} · {new Date(s.submitted).toLocaleDateString()}</small></span></div><div className="score-bar"><span style={{ width: `${percent}%` }}/></div><b className="w-10 text-right text-xs">{s.graded ? `${percent}%` : "—"}</b></div>})}</div> : <Empty title="No learning data yet" description="Charts and averages will appear after exercises are submitted."/>}</div></>; }
 
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) { return <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}><div role="dialog" aria-modal="true" aria-label={title} className="modal-card"><div className="modal-head"><div className="flex items-center gap-3"><Logo compact/><div><span className="eyebrow">ENGLR WORKSPACE</span><h2 className="mt-1 text-xl font-bold">{title}</h2></div></div><button className="icon-close" onClick={onClose} aria-label="Close"><X size={17}/></button></div>{children}</div></div>; }
