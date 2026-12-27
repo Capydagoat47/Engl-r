@@ -35,7 +35,7 @@ const initial: Store = {
 const navItems: Record<Role, { label: string; icon: typeof LayoutDashboard }[]> = {
   owner: [{ label: "Overview", icon: LayoutDashboard }, { label: "People", icon: Users }, { label: "Classes", icon: GraduationCap }, { label: "Exercises", icon: BookOpen }, { label: "Submissions", icon: ClipboardCheck }, { label: "Reports", icon: BarChart3 }],
   admin: [{ label: "Overview", icon: LayoutDashboard }, { label: "People", icon: Users }, { label: "Classes", icon: GraduationCap }, { label: "Exercises", icon: BookOpen }, { label: "Reports", icon: BarChart3 }],
-  teacher: [{ label: "Overview", icon: LayoutDashboard }, { label: "My students", icon: Users }, { label: "Exercises", icon: BookOpen }, { label: "Submissions", icon: ClipboardCheck }, { label: "Reports", icon: BarChart3 }],
+  teacher: [{ label: "Overview", icon: LayoutDashboard }, { label: "Classes", icon: GraduationCap }, { label: "My students", icon: Users }, { label: "Exercises", icon: BookOpen }, { label: "Submissions", icon: ClipboardCheck }, { label: "Reports", icon: BarChart3 }],
   student: [{ label: "Overview", icon: LayoutDashboard }, { label: "Listening", icon: Headphones }, { label: "Reading", icon: BookOpen }, { label: "My progress", icon: BarChart3 }],
 };
 const now = () => new Date().toISOString();
@@ -98,6 +98,12 @@ export default function Home() {
         if (profile.role === "admin" || profile.role === "owner") {
           const { data: profiles } = await supabase!.from("profiles").select("id, full_name, role").order("created_at", { ascending: true });
           if (alive && profiles) setData((current) => ({ ...current, users: profiles.map((item) => ({ id: item.id, name: item.full_name, email: "", role: item.role as Role, active: true })) }));
+        } else if (profile.role === "teacher") {
+          const { data: profiles } = await supabase!.from("profiles").select("id, full_name, role").eq("role", "student").order("created_at", { ascending: true });
+          if (alive && profiles) setData((current) => ({ ...current, users: [
+            ...current.users.filter((item) => item.id === userId),
+            ...profiles.map((item) => ({ id: item.id, name: item.full_name, email: "", role: item.role as Role, active: true })),
+          ] }));
         }
       }
       setAuthChecking(false);
@@ -223,7 +229,7 @@ export default function Home() {
       <nav className="space-y-1">{navItems[userRole].map(({ label, icon: Icon }) => <button key={label} onClick={() => { setPage(label); setActiveExercise(null); }} className={`nav-link ${page === label && !active ? "selected" : ""}`}><Icon size={18} strokeWidth={1.9} />{label}{label === "Submissions" && data.submissions.filter((s) => !s.graded).length > 0 && <span className="ml-auto rounded-full bg-[#fff2df] px-2 py-0.5 text-[10px] text-[#b96b16]">{data.submissions.filter((s) => !s.graded).length}</span>}</button>)}</nav>
       <div className="mt-auto border-t border-[#eceef4] py-4">
         <div className="mb-4 flex items-center gap-3 px-2"><div className="avatar">{user.name.split(" ").map((n) => n[0]).join("")}</div><div className="min-w-0"><p className="truncate text-sm font-bold">{user.name}</p><p className="text-xs text-[#969bad]">{roleLabel} account</p></div></div>
-        <button className="nav-link" onClick={() => void signOut()}><LogOut size={17} />Sign out</button>
+        <button aria-label="Sign out" title="Sign out" className="nav-link" onClick={() => void signOut()}><LogOut size={17} />Sign out</button>
       </div>
     </aside>
     <main className="min-h-screen pl-[250px]">
@@ -285,7 +291,7 @@ function AuthScreen({ onAuthenticate }: { onAuthenticate: (mode: "sign-in" | "si
   return <main className="grid min-h-screen place-items-center bg-[#f6f7fb] px-5 py-10 text-[#1e2438]"><section className="w-full max-w-md rounded-3xl border border-[#e8eaf2] bg-white p-7 shadow-sm"><div className="mb-7"><div className="flex items-center justify-between"><Logo/><ThemeToggle/></div><p className="mt-5 text-[10px] font-bold uppercase tracking-[.14em] text-[#6567d8]">ENGLISH LEARNING WORKSPACE</p><h1 className="mt-2 text-2xl font-bold">{mode === "sign-in" ? "Sign in to ENGLR" : "Create a student account"}</h1><p className="mt-1 text-sm text-[#858a9c]">{mode === "sign-in" ? "Use the email and password for your account." : "New accounts start as students. An admin assigns teacher access."}</p></div><form action={submit} className="space-y-4">{mode === "sign-up" && <label className="form-label">Full name<input autoComplete="name" required name="name" className="form-input" placeholder="Your name"/></label>}<label className="form-label">Email<input autoComplete="email" required name="email" type="email" className="form-input" placeholder="you@example.com"/></label><label className="form-label">Password<input autoComplete={mode === "sign-in" ? "current-password" : "new-password"} required minLength={8} name="password" type="password" className="form-input" placeholder="At least 8 characters"/></label>{error && <p role="alert" className="rounded-xl bg-[#fff1f1] p-3 text-xs leading-5 text-[#b4525d]">{error}</p>}{feedback && <p role="status" className="rounded-xl bg-[#edf9f3] p-3 text-xs leading-5 text-[#327d5c]">{feedback}</p>}<button disabled={pending} className="primary-btn w-full justify-center disabled:opacity-60">{pending ? "Please wait…" : mode === "sign-in" ? "Sign in" : "Create student account"}</button></form><button onClick={() => { setMode(mode === "sign-in" ? "sign-up" : "sign-in"); setError(""); setFeedback(""); }} className="mt-5 w-full text-center text-xs font-semibold text-[#6567d8]">{mode === "sign-in" ? "New here? Create an account" : "Already have an account? Sign in"}</button></section></main>;
 }
 
-function PageHeading({ title, subtitle, action }: { title: string; subtitle: string; action?: React.ReactNode }) { return <div className="mb-6 flex items-end justify-between gap-4"><div><h2 className="text-2xl font-bold tracking-[-.035em]">{title}</h2><p className="mt-1.5 text-sm text-[#858a9d]">{subtitle}</p></div>{action}</div>; }
+function PageHeading({ title, subtitle, action }: { title: string; subtitle: string; action?: React.ReactNode }) { return <div className="page-heading mb-6 flex items-end justify-between gap-4"><div className="min-w-0"><h2 className="text-2xl font-bold tracking-[-.035em]">{title}</h2><p className="mt-1.5 text-sm text-[#858a9d]">{subtitle}</p></div>{action}</div>; }
 function Metric({ label, value, hint, icon: Icon, color }: { label: string; value: string | number; hint: string; icon: typeof Activity; color: string }) { return <div className="metric-card"><div className="flex items-start justify-between"><span className="text-xs font-semibold text-[#858a9e]">{label}</span><span className={`grid h-9 w-9 place-items-center rounded-xl ${color}`}><Icon size={17}/></span></div><div className="mt-3 flex items-end justify-between"><b className="text-[27px] leading-none tracking-[-.04em]">{value}</b><span className="text-[10px] font-semibold text-[#858a9c]">{hint}</span></div></div>; }
 function Overview({ role, user, exercises, submissions, users, onOpen, onNavigate, onCreate }: { role: Role; user: User; exercises: Exercise[]; submissions: Submission[]; users: User[]; onOpen: (e: Exercise) => void; onNavigate: (p: string) => void; onCreate: () => void }) {
   const avg = submissions.length ? Math.round(submissions.reduce((n, s) => n + (s.max ? s.score / s.max * 100 : 0), 0) / submissions.length) : 0;

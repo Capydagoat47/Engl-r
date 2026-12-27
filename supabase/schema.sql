@@ -33,10 +33,30 @@ $$;
 revoke all on function public.current_user_is_admin() from public;
 grant execute on function public.current_user_is_admin() to authenticated;
 
+create or replace function public.current_user_is_teacher()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.profiles
+    where id = (select auth.uid()) and role = 'teacher'
+  );
+$$;
+revoke all on function public.current_user_is_teacher() from public;
+grant execute on function public.current_user_is_teacher() to authenticated;
+
 drop policy if exists "Users can read their own profile" on public.profiles;
 create policy "Users can read their own profile"
   on public.profiles for select to authenticated
   using ((select auth.uid()) = id or (select public.current_user_is_admin()));
+
+drop policy if exists "Teachers can read student profiles" on public.profiles;
+create policy "Teachers can read student profiles"
+  on public.profiles for select to authenticated
+  using (role = 'student' and (select public.current_user_is_teacher()));
 
 drop policy if exists "Admins can update profiles" on public.profiles;
 create policy "Admins can update profiles"
