@@ -58,7 +58,7 @@ function choices(answer: string, others: string[]): string[] {
   return [answer, ...others.filter((item) => item !== answer).slice(0, 3)];
 }
 
-function createQuestions(f: { name: string; day: string; time: string; place: string; goal: string; first: string; next: string; result: string; length: string }, level: BankLevel, variant: number): BankQuestion[] {
+function createQuestions(f: { name: string; title: string; day: string; time: string; place: string; goal: string; first: string; next: string; result: string; length: string }, level: BankLevel, variant: number): BankQuestion[] {
   const prompts = level === "A1"
     ? [`Who went to the activity?`, `Where did it happen?`, `When did ${f.name} go?`, `Why did ${f.name} go?`, `What did ${f.name} do first?`, `How long did the visit last?`, `What did ${f.name} do next?`, `What happened at the end?`]
     : level === "A2"
@@ -85,18 +85,18 @@ function createQuestions(f: { name: string; day: string; time: string; place: st
   // Rotate passage-specific question wording so adjacent activities do not reuse
   // the same worksheet template while still testing details stated in the text.
   const questionForms: Array<Array<string>> = [
-    [`Which person is followed in this account?`, `Who is the main visitor in this activity?`, `Whose visit does the passage describe?`, `Who takes part in the story at ${f.place}?`],
-    [`Where does ${f.name}'s activity happen?`, `Which place does ${f.name} visit?`, `Name the location used for this activity.`, `At what venue does the passage take place?`],
-    [`On which day and at what time does ${f.name} arrive?`, `When is the visit to ${f.place}?`, `What is the stated day and time of the activity?`, `When does this account begin?`],
-    [`What does ${f.name} hope to do at ${f.place}?`, `What is the main purpose of the visit?`, `Which goal brings ${f.name} to this activity?`, `Why does ${f.name} take part?`],
-    [`What is the first action ${f.name} takes?`, `Which task starts the activity?`, `What does ${f.name} do before anything else?`, `How does ${f.name} begin the session?`],
-    [`How much time does the activity take?`, `What duration is given for the session?`, `How long does ${f.name}'s task last?`, `For what length of time does the activity continue?`],
-    [`Which task follows ${f.name}'s first action?`, `What happens after the opening step?`, `What does ${f.name} do next at ${f.place}?`, `Name the second practical action in the passage.`],
-    [`What result does ${f.name} work toward?`, `What can ${f.name} do by the end?`, `Which outcome comes from the visit?`, `What is the final useful result described?`],
-    [`Who gives the group guidance?`, `Which person explains the steps?`, `Who helps participants understand the process?`, `Who leads the explanation at ${f.place}?`],
-    [`What can participants do when they need help?`, `How can a visitor clear up a question?`, `What option do people have if a step is unclear?`, `What are participants invited to do during the activity?`],
-    [`How does ${f.name} learn the process?`, `What helps ${f.name} understand each step?`, `How does the visitor gain practical experience?`, `What method turns the explanation into learning?`],
-    [`Who would enjoy or benefit from this activity?`, `To whom might ${f.name} recommend the visit?`, `What kind of person is the activity suitable for?`, `Who could use the experience described here?`],
+    [`In “${f.title},” whose experience is described?`, `Who visits ${f.place} in this account?`, `Which person is trying to ${f.goal}?`, `Whose actions are followed in the passage?`],
+    [`What place does the title “${f.title}” refer to?`, `At which location does ${f.name} ${f.first}?`, `Where does this visit take place?`, `Which venue is connected to ${f.goal}?`],
+    [`When does ${f.name} arrive at ${f.place}?`, `Give the day and time of the visit in “${f.title}.”`, `What time is mentioned for ${f.name}'s activity?`, `On what day is the activity described?`],
+    [`What is ${f.name} hoping to do by visiting ${f.place}?`, `Which aim explains the visit in “${f.title}”?`, `Why does ${f.name} take part in this activity?`, `What does ${f.name} want to achieve at ${f.place}?`],
+    [`Before doing anything else, how does ${f.name} begin?`, `What is the opening practical task in “${f.title}”?`, `Which action starts the visit?`, `What does ${f.name} do first at ${f.place}?`],
+    [`How long does the activity in “${f.title}” last?`, `What duration is given for ${f.name}'s session?`, `For how much time does the first task continue?`, `How long are participants occupied?`],
+    [`After ${f.first}, what does ${f.name} do?`, `Which later task follows the opening step at ${f.place}?`, `What is the next action in “${f.title}”?`, `Once the first task is done, what happens next?`],
+    [`What is ${f.name} able to do as a result of the visit?`, `Which outcome closes “${f.title}”?`, `What useful result does the passage describe?`, `By the end, what has ${f.name} achieved?`],
+    [`Who explains the process during ${f.name}'s visit?`, `Which helper gives instructions at ${f.place}?`, `Who makes the steps clear in “${f.title}”?`, `Who is available to guide the participants?`],
+    [`When something is unclear, what can visitors do?`, `How can ${f.name} get help during the activity?`, `What does the helper invite participants to do?`, `What can the group do before continuing with a step?`],
+    [`How does ${f.name} learn instead of only listening to instructions?`, `What practical approach helps ${f.name} understand the task?`, `How does the passage show learning through action?`, `What does ${f.name} do to learn each stage?`],
+    [`Who does ${f.name} think would like this experience?`, `To whom would ${f.name} recommend “${f.title}”?`, `What kind of visitor could benefit from this activity?`, `Who might choose to try the activity next?`],
   ];
   for (let i = 0; i < prompts.length; i++) prompts[i] = questionForms[i][variant % questionForms[i].length];
   const facilitator = variant % 2 === 0 ? "the organiser" : "a staff member";
