@@ -198,8 +198,15 @@ export default function Home() {
     const questions = Array.from({ length: 12 }, (_, index) => {
       const prompt = String(form.get(`question${index + 1}`) ?? "").trim();
       const answer = String(form.get(`answer${index + 1}`) ?? "").trim();
-      const options = String(form.get(`options${index + 1}`) ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-      return { prompt, answer, options: options.length ? options : [answer], points: 1, kind: options.length ? "choice" as const : "text" as const };
+      const suppliedOptions = String(form.get(`options${index + 1}`) ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+      const options = suppliedOptions.length ? Array.from(new Set([answer, ...suppliedOptions])) : [answer];
+      if (options.length > 1) {
+        const correctPosition = (index + 1) % options.length;
+        const distractors = options.filter((option) => option !== answer);
+        distractors.splice(correctPosition, 0, answer);
+        return { prompt, answer, options: distractors, points: 1, kind: "choice" as const };
+      }
+      return { prompt, answer, options, points: 1, kind: "text" as const };
     });
     if (!title || !passage || questions.some((question) => !question.prompt || !question.answer)) { flash("Add a passage and all 12 questions with their answers."); return; }
     const ex: Exercise = { id: crypto.randomUUID(), title, description: String(form.get("description") ?? "").trim(), level: String(form.get("level")) as Level, type, passage, ...(type === "Listening" ? { audioText: passage } : {}), questions, published: form.get("publish") === "on", due: String(form.get("due") ?? ""), assigned: data.users.filter((u) => u.role === "student").map((u) => u.id), created: now() };

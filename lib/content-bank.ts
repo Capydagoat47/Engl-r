@@ -118,7 +118,16 @@ function createQuestions(f: { name: string; title: string; day: string; time: st
     ["by trying each step", ["by trying each step", "by watching from outside", "by reading a long report", "by memorising a list"]],
     [audience, [audience, "the organiser", "the whole school", "no one"]],
   ];
-  return prompts.map((prompt, i) => ({ prompt, answer: facts[i][0], options: facts[i][1], points: 1, kind: "choice" }));
+  return prompts.map((prompt, i) => {
+    const [answer, ...distractors] = facts[i][1];
+    const options = [...new Set([answer, ...distractors])];
+    // Place the correct choice in a changing position. The old bank always
+    // put it first, making every activity guessable without reading/listening.
+    const correctPosition = (variant * 7 + i * 3 + f.title.length) % options.length;
+    const shuffled = options.filter((option) => option !== answer);
+    shuffled.splice(correctPosition, 0, answer);
+    return { prompt, answer, options: shuffled, points: 1, kind: "choice" as const };
+  });
 }
 
 const baseVerbs: Record<string, string> = {
