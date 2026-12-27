@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
-  Activity, ArrowDownRight, ArrowRight, Bell, BookOpen, Check, CheckCircle2,
+  Activity, ArrowDownRight, ArrowRight, Bell, BookOpen, Check, CheckCircle2, Ban, UserX, TriangleAlert,
   CircleHelp, Clock3, FileText, Filter, Headphones, Play, RotateCcw, Square, Volume2,
   LayoutDashboard, LogOut, Menu, Plus, Search, ShieldCheck,
   Sparkles, Users, X, GraduationCap, BarChart3, ClipboardCheck,
@@ -20,16 +20,12 @@ type User = { id: string; name: string; email: string; role: Role; active: boole
 type Notice = { id: string; title: string; body: string; date: string; read: boolean; submissionId?: string };
 type Store = { exercises: Exercise[]; submissions: Submission[]; users: User[]; notices: Notice[]; activeUser: string };
 type Account = { id: string; name: string; email: string; role: Role };
+type ModerationNotice = { id: string; kind: "warning" | "kick" | "ban"; message: string };
 
 const levels: Level[] = ["A1", "A2", "B1", "B2", "C1", "C2"];
 const initial: Store = {
-  activeUser: "student-1",
-  users: [
-    { id: "admin-1", name: "Olivia Martin", email: "olivia@englr.local", role: "admin", active: true },
-    { id: "teacher-1", name: "Sarah Williams", email: "sarah@englr.local", role: "teacher", active: true },
-    { id: "student-1", name: "Alex Morgan", email: "alex@englr.local", role: "student", active: true },
-    { id: "student-2", name: "Jamie Lee", email: "jamie@englr.local", role: "student", active: true },
-  ],
+  activeUser: "",
+  users: [],
   exercises: [],
   submissions: [],
   notices: [],
@@ -58,24 +54,46 @@ export default function Home() {
   const [filter, setFilter] = useState("All");
   const [levelFilter, setLevelFilter] = useState("All levels");
   const [toast, setToast] = useState("");
+  const [moderationNotice, setModerationNotice] = useState<ModerationNotice | null>(null);
 
   useEffect(() => {
-    try { const saved = localStorage.getItem(key); if (saved) { const parsed = JSON.parse(saved) as Store; setData({ ...parsed, activeUser: "student-1", exercises: (parsed.exercises ?? []).filter((exercise) => exercise.id !== "ex-1" && exercise.id !== "ex-2" && Array.isArray(exercise.questions) && exercise.questions.length >= 8) }); } } catch { /* Start with an empty in-memory workspace if browser storage is unavailable. */ }
+    try {
+      const saved = localStorage.getItem(key);
+      if (saved) {
+        const parsed = JSON.parse(saved) as Store;
+        setData({
+          ...parsed,
+          activeUser: "",
+          users: (parsed.users ?? []).filter((savedUser) => !savedUser.email?.toLowerCase().endsWith("@englr.local")),
+          exercises: (parsed.exercises ?? []).filter((exercise) => exercise.id !== "ex-1" && exercise.id !== "ex-2" && Array.isArray(exercise.questions) && exercise.questions.length >= 8),
+        });
+      }
+    } catch { /* Start with an empty in-memory workspace if browser storage is unavailable. */ }
     setReady(true);
   }, []);
   useEffect(() => {
     if (!supabase) { setAuthChecking(false); return; }
     let alive = true;
     async function restoreAccount(userId: string) {
-      const { data: profile, error } = await supabase!.from("profiles").select("id, full_name, role").eq("id", userId).single();
+      const { data: profile, error } = await supabase!.from("profiles").select("id, full_name, role, account_status").eq("id", userId).single();
       if (!alive) return;
       if (error || !profile || !["student", "teacher", "admin", "owner"].includes(profile.role)) {
         await supabase!.auth.signOut();
         setAccount(null);
+      } else if (profile.account_status === "banned") {
+        setModerationNotice({ id: "", kind: "ban", message: "Your account has been banned. Contact an administrator if you think this is a mistake." });
+        await supabase!.auth.signOut();
+        setAccount(null);
       } else {
+        const { data: notice } = await supabase!.from("moderation_notices").select("id, kind, message").eq("user_id", userId).is("acknowledged_at", null).order("created_at", { ascending: true }).limit(1).maybeSingle();
+        if (notice) setModerationNotice(notice as ModerationNotice);
         const nextAccount: Account = { id: profile.id, name: profile.full_name, email: "", role: profile.role as Role };
         setAccount(nextAccount);
         setData((current) => ({ ...current, activeUser: profile.id, users: [...current.users.filter((candidate) => candidate.id !== profile.id), { id: profile.id, name: profile.full_name, email: "", role: profile.role as Role, active: true }] }));
+        if (profile.role === "admin" || profile.role === "owner") {
+          const { data: profiles } = await supabase!.from("profiles").select("id, full_name, role, account_status").order("created_at", { ascending: true });
+          if (alive && profiles) setData((current) => ({ ...current, users: profiles.map((item) => ({ id: item.id, name: item.full_name, email: "", role: item.role as Role, active: item.account_status !== "banned" })) }));
+        }
       }
       setAuthChecking(false);
     }
@@ -94,7 +112,7 @@ export default function Home() {
   useEffect(() => { if (ready) { try { localStorage.setItem(key, JSON.stringify(data)); } catch { setToast("Browser storage is full. Clear old workspace data."); } } }, [data, ready]);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(""), 3000); return () => clearTimeout(t); }, [toast]);
 
-  const user = account ? data.users.find((u) => u.id === account.id) ?? { id: account.id, name: account.name, email: account.email, role: account.role, active: true } : data.users[0];
+  const user = account ? data.users.find((u) => u.id === account.id) ?? { id: account.id, name: account.name, email: account.email, role: account.role, active: true } : data.users[0] ?? { id: "", name: "Student", email: "", role: "student" as Role, active: true };
   const userRole = account?.role === "owner" ? ownerPreviewRole : account?.role ?? user.role;
   const allExercises = useMemo(() => [...contentBank as Exercise[], ...data.exercises], [data.exercises]);
   const active = allExercises.find((e) => e.id === activeExercise) ?? null;
@@ -123,6 +141,25 @@ export default function Home() {
   async function signOut() {
     if (supabase) await supabase.auth.signOut();
     setAccount(null); setPage("Overview"); setActiveExercise(null);
+  }
+  async function moderateUser(target: User, action: "warn" | "ban" | "kick" | "promote", role?: Role) {
+    if (!supabase) return;
+    const message = action === "warn" ? window.prompt(`Write a warning for ${target.name}:`) : action === "kick" ? window.prompt(`Message for ${target.name} before signing them out:`, "An administrator asked you to sign out.") : undefined;
+    if ((action === "warn" || action === "kick") && !message?.trim()) return;
+    if ((action === "ban" || action === "kick") && !window.confirm(`Are you sure you want to ${action} ${target.name}?`)) return;
+    const { data: sessionData } = await supabase.auth.getSession();
+    const response = await fetch("/api/admin/moderate", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${sessionData.session?.access_token ?? ""}` }, body: JSON.stringify({ userId: target.id, action, message, role }) });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) { flash(result.error ?? "Could not update this account."); return; }
+    if (action === "promote" && role) setData((current) => ({ ...current, users: current.users.map((candidate) => candidate.id === target.id ? { ...candidate, role } : candidate) }));
+    if (action === "ban") setData((current) => ({ ...current, users: current.users.map((candidate) => candidate.id === target.id ? { ...candidate, active: false } : candidate) }));
+    flash(action === "promote" ? `${target.name} is now ${role}.` : action === "warn" ? `Warning sent to ${target.name}.` : `${target.name} was ${action === "ban" ? "banned" : "kicked"}.`);
+  }
+  async function exitModerationNotice() {
+    if (moderationNotice?.id && supabase) await supabase.from("moderation_notices").update({ acknowledged_at: now() }).eq("id", moderationNotice.id);
+    const shouldSignOut = moderationNotice?.kind === "kick" || moderationNotice?.kind === "ban";
+    setModerationNotice(null);
+    if (shouldSignOut) await signOut();
   }
   function submitExercise() {
     if (!active) return;
@@ -169,7 +206,7 @@ export default function Home() {
   const title = active ? active.title : page;
   if (authChecking || !ready) return <div className="grid min-h-screen place-items-center bg-[#f6f7fb] px-5"><div className="loading-card">Checking your account…</div></div>;
   if (!supabaseConfigured) return <AccountSetup />;
-  if (!account) return <AuthScreen onAuthenticate={authenticate} />;
+  if (!account) return <>{moderationNotice && <ModerationPopup notice={moderationNotice} onExit={() => void exitModerationNotice()} />}<AuthScreen onAuthenticate={authenticate} /></>;
   return <div className="min-h-screen bg-[#f6f7fb] text-[#1e2438]">
     <aside className="sidebar fixed inset-y-0 left-0 z-30 flex w-[250px] flex-col border-r border-[#e8eaf2] bg-white px-4">
       <div className="flex h-[78px] items-center px-2"><Logo /></div>
@@ -193,13 +230,14 @@ export default function Home() {
         </div>
       </header>
       <div className="mx-auto max-w-[1400px] px-8 py-7">
-        {!ready ? <div className="loading-card">Loading your ENGLR workspace…</div> : active ? <ExerciseRunner exercise={active} answers={answers} setAnswers={setAnswers} onBack={() => setActiveExercise(null)} onSubmit={submitExercise} /> : page === "Overview" ? <Overview role={userRole} user={user} exercises={myExercises} submissions={mySubs} users={data.users} onOpen={(e) => { setActiveExercise(e.id); setAnswers([]); }} onNavigate={setPage} onCreate={() => setModal(userRole === "admin" || userRole === "owner" ? "user" : "exercise")} /> : page === "Exercises" || page === "Listening" || page === "Reading" ? <section><PageHeading title={userRole === "student" ? `${page} practice` : "Exercise library"} subtitle={userRole === "student" ? "Choose a CEFR level and start practising. Listening activities include spoken audio." : "Create, publish, and manage your learning activities."} action={userRole !== "student" ? <button className="primary-btn" onClick={() => setModal("exercise")}><Plus size={16}/>New exercise</button> : null}/><div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">{levels.map((level) => <div key={level} className="rounded-xl border border-[#e9ebf1] bg-white px-3 py-2"><b className="text-xs">{level}</b><span className="mt-1 block text-[10px] text-[#8c91a3]">{contentBank.filter((exercise) => exercise.level === level && (page === "Listening" || page === "Reading" ? exercise.type === page : true)).length} activities</span></div>)}</div><div className="toolbar"><div className="flex flex-wrap items-center gap-2"><Filter size={15} className="text-[#9599aa]"/><select aria-label="Filter by activity type" value={filter} onChange={(e) => setFilter(e.target.value)} className="filter-select"><option>All</option><option>Listening</option><option>Reading</option></select><select aria-label="Filter by CEFR level" value={levelFilter} onChange={(e) => setLevelFilter(e.target.value)} className="filter-select"><option>All levels</option>{levels.map((level) => <option key={level}>{level}</option>)}</select></div><span className="text-xs text-[#999eae]">{visibleExercises.filter((e) => page === "Listening" ? e.type === "Listening" : page === "Reading" ? e.type === "Reading" : true).length} exercises</span></div><div className="exercise-grid">{visibleExercises.filter((e) => page === "Listening" ? e.type === "Listening" : page === "Reading" ? e.type === "Reading" : true).map((e) => <ExerciseCard key={e.id} exercise={e} done={completed(e.id)} onOpen={() => { setActiveExercise(e.id); setAnswers([]); }} onDelete={userRole !== "student" && !e.id.startsWith("bank-") ? () => deleteExercise(e.id) : undefined}/>)}</div>{visibleExercises.length === 0 && <Empty title="No exercises found" description="Try another search or filter, or create a new exercise."/>}</section> : page === "Submissions" ? <SubmissionsPage submissions={data.submissions} exercises={allExercises} users={data.users} onFeedback={setFeedback} /> : page === "My students" || page === "People" ? <PeoplePage users={data.users} role={userRole} onAdd={() => setModal("user")} /> : page === "Classes" ? <ClassesPage users={data.users} /> : <ReportsPage submissions={mySubs} exercises={allExercises} users={data.users} role={userRole} />}
+        {!ready ? <div className="loading-card">Loading your ENGLR workspace…</div> : active ? <ExerciseRunner exercise={active} answers={answers} setAnswers={setAnswers} onBack={() => setActiveExercise(null)} onSubmit={submitExercise} /> : page === "Overview" ? <Overview role={userRole} user={user} exercises={myExercises} submissions={mySubs} users={data.users} onOpen={(e) => { setActiveExercise(e.id); setAnswers([]); }} onNavigate={setPage} onCreate={() => setModal(userRole === "admin" || userRole === "owner" ? "user" : "exercise")} /> : page === "Exercises" || page === "Listening" || page === "Reading" ? <section><PageHeading title={userRole === "student" ? `${page} practice` : "Exercise library"} subtitle={userRole === "student" ? "Choose a CEFR level and start practising. Listening activities include spoken audio." : "Create, publish, and manage your learning activities."} action={userRole !== "student" ? <button className="primary-btn" onClick={() => setModal("exercise")}><Plus size={16}/>New exercise</button> : null}/><div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">{levels.map((level) => <div key={level} className="rounded-xl border border-[#e9ebf1] bg-white px-3 py-2"><b className="text-xs">{level}</b><span className="mt-1 block text-[10px] text-[#8c91a3]">{contentBank.filter((exercise) => exercise.level === level && (page === "Listening" || page === "Reading" ? exercise.type === page : true)).length} activities</span></div>)}</div><div className="toolbar"><div className="flex flex-wrap items-center gap-2"><Filter size={15} className="text-[#9599aa]"/><select aria-label="Filter by activity type" value={filter} onChange={(e) => setFilter(e.target.value)} className="filter-select"><option>All</option><option>Listening</option><option>Reading</option></select><select aria-label="Filter by CEFR level" value={levelFilter} onChange={(e) => setLevelFilter(e.target.value)} className="filter-select"><option>All levels</option>{levels.map((level) => <option key={level}>{level}</option>)}</select></div><span className="text-xs text-[#999eae]">{visibleExercises.filter((e) => page === "Listening" ? e.type === "Listening" : page === "Reading" ? e.type === "Reading" : true).length} exercises</span></div><div className="exercise-grid">{visibleExercises.filter((e) => page === "Listening" ? e.type === "Listening" : page === "Reading" ? e.type === "Reading" : true).map((e) => <ExerciseCard key={e.id} exercise={e} done={completed(e.id)} onOpen={() => { setActiveExercise(e.id); setAnswers([]); }} onDelete={userRole !== "student" && !e.id.startsWith("bank-") ? () => deleteExercise(e.id) : undefined}/>)}</div>{visibleExercises.length === 0 && <Empty title="No exercises found" description="Try another search or filter, or create a new exercise."/>}</section> : page === "Submissions" ? <SubmissionsPage submissions={data.submissions} exercises={allExercises} users={data.users} onFeedback={setFeedback} /> : page === "My students" || page === "People" ? <PeoplePage users={data.users} role={userRole} onAdd={() => setModal("user")} onModerate={(target, action, role) => void moderateUser(target, action, role)} /> : page === "Classes" ? <ClassesPage users={data.users} /> : <ReportsPage submissions={mySubs} exercises={allExercises} users={data.users} role={userRole} />}
       </div>
       <footer className="flex items-center justify-center gap-2 px-8 pb-6 text-center text-[10px] text-[#a5a8b6]"><Logo compact/><span>ENGLR · English learning workspace · Local browser data</span></footer>
     </main>
     {modal === "exercise" && <Modal title="Create an exercise" onClose={() => setModal(null)}><ExerciseForm onSubmit={createExercise} /></Modal>}
     {modal === "user" && <Modal title="Add a workspace user" onClose={() => setModal(null)}><UserForm onSubmit={createUser} /></Modal>}
     {modal === "notifications" && <Modal title="Notifications" onClose={() => setModal(null)}><div className="mb-4 flex justify-end"><button className="text-xs font-semibold text-[#6567d8]" onClick={() => markRead()}>Mark all as read</button></div><div className="space-y-2">{data.notices.length ? data.notices.map((n) => <button key={n.id} onClick={() => { markRead(n.id); setModal(null); setPage("Submissions"); }} className={`notice-row ${n.read ? "opacity-70" : ""}`}><span className={`mt-1 h-2 w-2 shrink-0 rounded-full ${n.read ? "bg-[#cdd0dc]" : "bg-[#6466dc]"}`}/><span className="flex-1"><b className="block text-sm">{n.title}</b><span className="mt-1 block text-xs leading-5 text-[#777c91]">{n.body}</span><span className="mt-2 block text-[10px] text-[#a2a6b5]">{new Date(n.date).toLocaleString()}</span></span><ArrowRight size={15} className="text-[#a3a6b4]"/></button>) : <Empty title="All caught up" description="New submission notifications will appear here."/>}</div></Modal>}
+    {moderationNotice && <ModerationPopup notice={moderationNotice} onExit={() => void exitModerationNotice()} />}
     {toast && <div role="status" className="toast"><CheckCircle2 size={17}/>{toast}<button aria-label="Dismiss notification" onClick={() => setToast("")}><X size={15}/></button></div>}
   </div>;
 }
@@ -260,8 +298,16 @@ function SpeechPlayer({ text }: { text: string }) {
 }
 
 function SubmissionsPage({ submissions, exercises, users, onFeedback }: { submissions: Submission[]; exercises: Exercise[]; users: User[]; onFeedback: (id: string, feedback: string, score?: number) => void }) { const [feedbacks, setFeedbacks] = useState<Record<string, string>>({}); const [scores, setScores] = useState<Record<string, string>>({}); return <><PageHeading title="Submissions" subtitle="Review student work, scores, and feedback."/><div className="panel overflow-hidden p-0"><div className="overflow-x-auto"><table className="data-table"><thead><tr><th>Student</th><th>Exercise</th><th>Type · Level</th><th>Score</th><th>Status</th><th>Submitted</th><th>Feedback</th></tr></thead><tbody>{submissions.map((s) => { const e = exercises.find((x) => x.id === s.exerciseId); const u = users.find((x) => x.id === s.student); return <tr key={s.id}><td><div className="flex items-center gap-2"><span className="mini-avatar">{u?.name.split(" ").map((x) => x[0]).join("")}</span><b>{u?.name ?? "Student"}</b></div></td><td>{e?.title ?? "Removed exercise"}</td><td>{e?.type} · {e?.level}</td><td><b className="text-[#6567d8]">{s.graded ? `${s.score}/${s.max} (${Math.round(s.score / Math.max(s.max, 1) * 100)}%)` : "—"}</b>{!s.graded && <input aria-label="Points earned" type="number" min="0" max={s.max} className="feedback-input mt-1 block" value={scores[s.id] ?? "0"} onChange={(x) => setScores({ ...scores, [s.id]: x.target.value })}/>}</td><td><span className={s.graded ? "status-done" : "status-wait"}>{s.graded ? "Completed" : "Awaiting grading"}</span></td><td>{new Date(s.submitted).toLocaleString()}</td><td><div className="flex min-w-[190px] gap-1"><input className="feedback-input" value={feedbacks[s.id] ?? s.feedback} onChange={(x) => setFeedbacks({ ...feedbacks, [s.id]: x.target.value })} placeholder="Add feedback"/><button className="feedback-save" onClick={() => onFeedback(s.id, feedbacks[s.id] ?? s.feedback, s.graded ? undefined : Number(scores[s.id] ?? 0))} aria-label={s.graded ? "Save feedback" : "Grade and save feedback"}><Check size={14}/></button></div></td></tr>; })}</tbody></table></div>{!submissions.length && <Empty title="No submissions yet" description="Student submissions will appear here when exercises are completed."/>}</div></>; }
-function PeoplePage({ users, role, onAdd }: { users: User[]; role: Role; onAdd: () => void }) { const canManage = role === "admin" || role === "owner"; const shown = users.filter((u) => canManage || u.role === "student"); return <><PageHeading title={canManage ? "People" : "My students"} subtitle={canManage ? "Workspace profiles and account roles." : "Students in your classes."} action={canManage ? <button onClick={onAdd} className="primary-btn"><Plus size={16}/>Add user</button> : null}/><div className="people-grid">{shown.map((u) => <div className="person-card" key={u.id}><div className="flex items-center gap-3"><div className="person-avatar">{u.name.split(" ").map((n) => n[0]).join("")}</div><div className="min-w-0"><h3 className="truncate text-sm font-bold">{u.name}</h3><p className="truncate text-xs text-[#969aab]">{u.email}</p></div></div><div className="mt-4 border-t border-[#f0f1f5] pt-3"><span className="rounded-full bg-[#f2f2ff] px-2.5 py-1 text-[10px] font-bold capitalize text-[#6466d8]">{u.role} account</span></div></div>)}</div></>; }
-function ClassesPage({ users }: { users: User[] }) { const [name, setName] = useState(""); const [classes, setClasses] = useState<string[]>([]); return <><PageHeading title="Classes" subtitle="Organize students into learning groups."/><div className="panel max-w-2xl"><h3 className="font-bold">Create a class</h3><p className="mb-4 mt-1 text-xs text-[#8a8fa1]">Class groups are stored for this browser workspace.</p><form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (name.trim()) { setClasses([...classes, name.trim()]); setName(""); } }}><input className="form-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Tuesday A2 group"/><button className="primary-btn"><Plus size={15}/>Add class</button></form><div className="mt-4 space-y-2">{classes.map((c, i) => <div className="class-row" key={`${c}-${i}`}><span className="small-icon"><GraduationCap size={16}/></span><b className="flex-1">{c}</b><span className="text-xs text-[#9a9eae]">{users.filter((u) => u.role === "student").length} students</span><button className="text-xs text-[#c26b76]" onClick={() => setClasses(classes.filter((_, j) => i !== j))}>Remove</button></div>)}</div>{!classes.length && <p className="mt-4 text-xs text-[#a0a4b2]">No classes created in this browser yet.</p>}</div></>; }
+function PeoplePage({ users, role, onAdd, onModerate }: { users: User[]; role: Role; onAdd: () => void; onModerate: (target: User, action: "warn" | "ban" | "kick" | "promote", nextRole?: Role) => void }) {
+  const canManage = role === "admin" || role === "owner";
+  const shown = users.filter((u) => canManage || u.role === "student");
+  return <><PageHeading title={canManage ? "People" : "My students"} subtitle={canManage ? "Workspace profiles and account roles." : "Students in your classes."} action={canManage ? <button onClick={onAdd} className="primary-btn"><Plus size={16}/>Add user</button> : null}/><div className="people-grid">{shown.map((u) => <article className="person-card" key={u.id}><div className="flex items-center gap-3"><div className="person-avatar">{u.name.split(" ").map((n) => n[0]).join("")}</div><div className="min-w-0"><h3 className="truncate text-sm font-bold">{u.name}</h3><p className="truncate text-xs text-[#969aab]">{u.email}</p></div></div><div className="mt-4 border-t border-[#f0f1f5] pt-3"><span className="rounded-full bg-[#f2f2ff] px-2.5 py-1 text-[10px] font-bold capitalize text-[#6466d8]">Role now: {u.role}</span></div>{canManage && u.role !== "owner" && <div className="mt-3 flex flex-wrap gap-2"><button className="secondary-btn" onClick={() => onModerate(u, "warn")}><TriangleAlert size={13}/>Warn</button><button className="secondary-btn" onClick={() => onModerate(u, "ban")}><Ban size={13}/>Ban</button><button className="secondary-btn" onClick={() => onModerate(u, "kick")}><UserX size={13}/>Kick</button><label className="flex items-center gap-1 text-[10px] font-semibold text-[#777c91]">Promote / role then<select aria-label={`Change role for ${u.name}`} className="filter-select rounded-md border border-[#e9ebf1] p-1" value={u.role} onChange={(event) => onModerate(u, "promote", event.target.value as Role)}><option value="student">Student</option><option value="teacher">Teacher</option><option value="admin">Admin</option></select></label></div>}</article>)}</div></>;
+}
+
+function ModerationPopup({ notice, onExit }: { notice: ModerationNotice; onExit: () => void }) {
+  const title = notice.kind === "ban" ? "Account banned" : notice.kind === "kick" ? "Sign-out required" : "Administrator warning";
+  return <div className="moderation-overlay"><section role="alertdialog" aria-modal="true" aria-labelledby="moderation-title" className="moderation-dialog"><button className="moderation-exit" onClick={onExit}>EXIT</button><TriangleAlert className="mb-3 text-amber-500" size={26}/><h2 id="moderation-title" className="text-xl font-bold">{title}</h2><p className="mt-3 text-sm leading-6 text-[#62677b]">{notice.message}</p><button className="primary-btn mt-5 w-full justify-center" onClick={onExit}>Exit</button></section></div>;
+}function ClassesPage({ users }: { users: User[] }) { const [name, setName] = useState(""); const [classes, setClasses] = useState<string[]>([]); return <><PageHeading title="Classes" subtitle="Organize students into learning groups."/><div className="panel max-w-2xl"><h3 className="font-bold">Create a class</h3><p className="mb-4 mt-1 text-xs text-[#8a8fa1]">Class groups are stored for this browser workspace.</p><form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (name.trim()) { setClasses([...classes, name.trim()]); setName(""); } }}><input className="form-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Tuesday A2 group"/><button className="primary-btn"><Plus size={15}/>Add class</button></form><div className="mt-4 space-y-2">{classes.map((c, i) => <div className="class-row" key={`${c}-${i}`}><span className="small-icon"><GraduationCap size={16}/></span><b className="flex-1">{c}</b><span className="text-xs text-[#9a9eae]">{users.filter((u) => u.role === "student").length} students</span><button className="text-xs text-[#c26b76]" onClick={() => setClasses(classes.filter((_, j) => i !== j))}>Remove</button></div>)}</div>{!classes.length && <p className="mt-4 text-xs text-[#a0a4b2]">No classes created in this browser yet.</p>}</div></>; }
 function ReportsPage({ submissions, exercises, users, role }: { submissions: Submission[]; exercises: Exercise[]; users: User[]; role: Role }) { const avg = submissions.length ? Math.round(submissions.reduce((a, s) => a + (s.graded ? s.score / Math.max(s.max, 1) * 100 : 0), 0) / submissions.length) : 0; const done = submissions.length; return <><PageHeading title="Reports & progress" subtitle="A clear view of learning activity recorded in this workspace."/><div className="metric-grid"><Metric label="Average score" value={done ? `${avg}%` : "—"} hint="graded submissions" icon={BarChart3} color="bg-[#efefff] text-[#6567d8]"/><Metric label="Completed work" value={done} hint={`${exercises.length} exercises available`} icon={CheckCircle2} color="bg-[#e8f8f2] text-[#32a982]"/><Metric label="Awaiting grading" value={submissions.filter((s) => !s.graded).length} hint="open responses" icon={Clock3} color="bg-[#fff3e8] text-[#e99a4b]"/></div><div className="panel mt-5"><div className="panel-heading"><div><h3>Score overview</h3><p>Results from submitted exercises</p></div></div>{submissions.length ? <div className="space-y-4">{submissions.map((s) => { const ex = exercises.find((e) => e.id === s.exerciseId); const percent = s.graded ? Math.round(s.score / Math.max(s.max, 1) * 100) : 0; const name = users.find((u) => u.id === s.student)?.name; return <div className="score-line" key={s.id}><div className="flex min-w-0 flex-1 items-center gap-3"><span className="small-icon">{ex?.type === "Listening" ? <Headphones size={16}/> : <BookOpen size={16}/>}</span><span className="min-w-0"><b className="block truncate">{ex?.title ?? "Exercise"}</b><small>{role === "student" ? ex?.type : name} · {new Date(s.submitted).toLocaleDateString()}</small></span></div><div className="score-bar"><span style={{ width: `${percent}%` }}/></div><b className="w-10 text-right text-xs">{s.graded ? `${percent}%` : "—"}</b></div>})}</div> : <Empty title="No learning data yet" description="Charts and averages will appear after exercises are submitted."/>}</div></>; }
 
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) { return <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}><div role="dialog" aria-modal="true" aria-label={title} className="modal-card"><div className="modal-head"><div className="flex items-center gap-3"><Logo compact/><div><span className="eyebrow">ENGLR WORKSPACE</span><h2 className="mt-1 text-xl font-bold">{title}</h2></div></div><button className="icon-close" onClick={onClose} aria-label="Close"><X size={17}/></button></div>{children}</div></div>; }

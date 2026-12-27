@@ -55,12 +55,7 @@ export function DashboardShell({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const nav = navByRole[role];
-  const name =
-    role === "admin"
-      ? "Olivia Martin"
-      : role === "teacher"
-        ? "Sarah Williams"
-        : "Alex Morgan";
+  const name = `${role[0].toUpperCase()}${role.slice(1)} account`;
 
   return (
     <div className="min-h-screen bg-[#f7f8fc] text-[#252940]">

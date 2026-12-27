@@ -6,6 +6,11 @@ create table if not exists public.profiles (
   created_at timestamptz not null default now()
 );
 
+alter table public.profiles add column if not exists account_status text not null default 'active';
+alter table public.profiles drop constraint if exists profiles_account_status_check;
+alter table public.profiles add constraint profiles_account_status_check
+  check (account_status in ('active', 'banned'));
+
 alter table public.profiles drop constraint if exists profiles_role_check;
 alter table public.profiles add constraint profiles_role_check
   check (role in ('student', 'teacher', 'admin', 'owner'));
@@ -32,6 +37,33 @@ drop policy if exists "Users can read their own profile" on public.profiles;
 create policy "Users can read their own profile"
   on public.profiles for select to authenticated
   using ((select auth.uid()) = id or (select public.current_user_is_admin()));
+
+drop policy if exists "Admins can update profiles" on public.profiles;
+create policy "Admins can update profiles"
+  on public.profiles for update to authenticated
+  using ((select public.current_user_is_admin()))
+  with check ((select public.current_user_is_admin()));
+
+create table if not exists public.moderation_notices (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  created_by uuid references auth.users (id) on delete set null,
+  kind text not null check (kind in ('warning', 'kick')),
+  message text not null,
+  created_at timestamptz not null default now(),
+  acknowledged_at timestamptz
+);
+alter table public.moderation_notices enable row level security;
+grant select, update on public.moderation_notices to authenticated;
+drop policy if exists "Users can read their notices and admins can read all" on public.moderation_notices;
+create policy "Users can read their notices and admins can read all"
+  on public.moderation_notices for select to authenticated
+  using ((select auth.uid()) = user_id or (select public.current_user_is_admin()));
+drop policy if exists "Users can acknowledge their notices and admins can update all" on public.moderation_notices;
+create policy "Users can acknowledge their notices and admins can update all"
+  on public.moderation_notices for update to authenticated
+  using ((select auth.uid()) = user_id or (select public.current_user_is_admin()))
+  with check ((select auth.uid()) = user_id or (select public.current_user_is_admin()));
 
 create or replace function public.create_student_profile()
 returns trigger
