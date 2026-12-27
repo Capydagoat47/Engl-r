@@ -325,23 +325,28 @@ function SpeechPlayer({ text }: { text: string }) {
     const elder = voices.find((voice) => voice !== female && /elder|older|grand|daniel|arthur|george|thomas|david/i.test(voice.name));
     const otherVoices = voices.filter((voice) => voice !== female && voice !== elder);
     const cast = Array.from(new Map([female ?? voices[0], elder ?? otherVoices[0], ...otherVoices].filter((voice): voice is SpeechSynthesisVoice => Boolean(voice)).map((voice) => [voice.voiceURI, voice])).values());
-    const parts = text.split(/([“][^”]+[”]|"[^"]+"|‘[^’]+’)/g).filter(Boolean);
-    let speakerIndex = 0;
+    const parts = text.split(/(?=^(?:Host|[A-Z][a-z]+): )/gm).filter(Boolean);
+    const speakerOrder = new Map<string, number>();
     let partIndex = 0;
     setMessage(""); setSpeaking(true);
     const speakNext = () => {
       if (partIndex >= parts.length) { setSpeaking(false); return; }
       const part = parts[partIndex++];
-      const isDialogue = /^[“"‘]/.test(part);
+      const speaker = part.match(/^([A-Z][a-z]+): /)?.[1];
+      let voiceIndex = 0;
+      if (speaker) {
+        if (!speakerOrder.has(speaker)) speakerOrder.set(speaker, speakerOrder.size);
+        voiceIndex = speakerOrder.get(speaker)!;
+      }
       const utterance = new SpeechSynthesisUtterance(part);
       utterance.lang = "en-US";
-      utterance.rate = 0.82;
+      utterance.rate = 0.86;
       utterance.volume = 1;
       if (cast.length) {
-        const voiceIndex = isDialogue ? (speakerIndex++ % cast.length) : 0;
-        utterance.voice = cast[voiceIndex];
-        utterance.pitch = isDialogue && voiceIndex === 1 ? 0.88 : isDialogue ? 1.08 : 1;
+        utterance.voice = cast[voiceIndex % cast.length];
       }
+      // Keep speakers distinguishable even on phones that only expose one voice.
+      utterance.pitch = speaker ? (voiceIndex % 3 === 0 ? 0.86 : voiceIndex % 3 === 1 ? 1.18 : 1.02) : 1;
       utterance.onend = speakNext;
       utterance.onerror = () => { setSpeaking(false); setMessage("Audio could not start. Check that this browser has an English voice available."); };
       window.speechSynthesis.speak(utterance);
@@ -349,7 +354,7 @@ function SpeechPlayer({ text }: { text: string }) {
     speakNext();
   }
   function stop() { window.speechSynthesis?.cancel(); setSpeaking(false); }
-  return <div className="mt-4"><div className="flex flex-wrap gap-2"><button onClick={play} className="primary-btn"><Play size={15}/>{speaking ? "Play again" : "Play audio"}</button><button onClick={stop} className="secondary-btn"><Square size={13}/>Stop</button><button onClick={play} aria-label="Replay listening audio" className="secondary-btn"><RotateCcw size={14}/>Replay</button></div><p className="mt-2 flex items-center gap-1.5 text-[10px] text-[#979bad]"><Volume2 size={12}/> Clear, slower English audio · dialogue switches voices automatically</p>{message && <p role="status" className="mt-2 text-xs text-[#b45f68]">{message}</p>}</div>;
+  return <div className="mt-4"><div className="flex flex-wrap gap-2"><button onClick={play} className="primary-btn"><Play size={15}/>{speaking ? "Play again" : "Play audio"}</button><button onClick={stop} className="secondary-btn"><Square size={13}/>Stop</button><button onClick={play} aria-label="Replay listening audio" className="secondary-btn"><RotateCcw size={14}/>Replay</button></div><p className="mt-2 flex items-center gap-1.5 text-[10px] text-[#979bad]"><Volume2 size={12}/> Clear, slower audio with automatic speaker voices</p>{message && <p role="status" className="mt-2 text-xs text-[#b45f68]">{message}</p>}</div>;
 }
 
 function SubmissionsPage({ submissions, exercises, users, onFeedback }: { submissions: Submission[]; exercises: Exercise[]; users: User[]; onFeedback: (id: string, feedback: string, score?: number) => void }) { const [feedbacks, setFeedbacks] = useState<Record<string, string>>({}); const [scores, setScores] = useState<Record<string, string>>({}); return <><PageHeading title="Submissions" subtitle="Review student work, scores, and feedback."/><div className="panel overflow-hidden p-0"><div className="overflow-x-auto"><table className="data-table"><thead><tr><th>Student</th><th>Exercise</th><th>Type · Level</th><th>Score</th><th>Status</th><th>Submitted</th><th>Feedback</th></tr></thead><tbody>{submissions.map((s) => { const e = exercises.find((x) => x.id === s.exerciseId); const u = users.find((x) => x.id === s.student); return <tr key={s.id}><td><div className="flex items-center gap-2"><span className="mini-avatar">{u?.name.split(" ").map((x) => x[0]).join("")}</span><b>{u?.name ?? "Student"}</b></div></td><td>{e?.title ?? "Removed exercise"}</td><td>{e?.type} · {e?.level}</td><td><b className="text-[#6567d8]">{s.graded ? `${s.score}/${s.max} (${Math.round(s.score / Math.max(s.max, 1) * 100)}%)` : "—"}</b>{!s.graded && <input aria-label="Points earned" type="number" min="0" max={s.max} className="feedback-input mt-1 block" value={scores[s.id] ?? "0"} onChange={(x) => setScores({ ...scores, [s.id]: x.target.value })}/>}</td><td><span className={s.graded ? "status-done" : "status-wait"}>{s.graded ? "Completed" : "Awaiting grading"}</span></td><td>{new Date(s.submitted).toLocaleString()}</td><td><div className="flex min-w-[190px] gap-1"><input className="feedback-input" value={feedbacks[s.id] ?? s.feedback} onChange={(x) => setFeedbacks({ ...feedbacks, [s.id]: x.target.value })} placeholder="Add feedback"/><button className="feedback-save" onClick={() => onFeedback(s.id, feedbacks[s.id] ?? s.feedback, s.graded ? undefined : Number(scores[s.id] ?? 0))} aria-label={s.graded ? "Save feedback" : "Grade and save feedback"}><Check size={14}/></button></div></td></tr>; })}</tbody></table></div>{!submissions.length && <Empty title="No submissions yet" description="Student submissions will appear here when exercises are completed."/>}</div></>; }
