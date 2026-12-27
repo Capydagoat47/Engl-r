@@ -75,24 +75,28 @@ export default function Home() {
     if (!supabase) { setAuthChecking(false); return; }
     let alive = true;
     async function restoreAccount(userId: string) {
-      const { data: profile, error } = await supabase!.from("profiles").select("id, full_name, role, account_status").eq("id", userId).single();
+      const { data: profile, error } = await supabase!.from("profiles").select("id, full_name, role").eq("id", userId).single();
       if (!alive) return;
       if (error || !profile || !["student", "teacher", "admin", "owner"].includes(profile.role)) {
         await supabase!.auth.signOut();
         setAccount(null);
-      } else if (profile.account_status === "banned") {
-        setModerationNotice({ id: "", kind: "ban", message: "Your account has been banned. Contact an administrator if you think this is a mistake." });
-        await supabase!.auth.signOut();
-        setAccount(null);
       } else {
+        const { data: status } = await supabase!.from("profiles").select("account_status").eq("id", userId).maybeSingle();
+        if (status?.account_status === "banned") {
+          setModerationNotice({ id: "", kind: "ban", message: "Your account has been banned. Contact an administrator if you think this is a mistake." });
+          await supabase!.auth.signOut();
+          setAccount(null);
+          setAuthChecking(false);
+          return;
+        }
         const { data: notice } = await supabase!.from("moderation_notices").select("id, kind, message").eq("user_id", userId).is("acknowledged_at", null).order("created_at", { ascending: true }).limit(1).maybeSingle();
         if (notice) setModerationNotice(notice as ModerationNotice);
         const nextAccount: Account = { id: profile.id, name: profile.full_name, email: "", role: profile.role as Role };
         setAccount(nextAccount);
         setData((current) => ({ ...current, activeUser: profile.id, users: [...current.users.filter((candidate) => candidate.id !== profile.id), { id: profile.id, name: profile.full_name, email: "", role: profile.role as Role, active: true }] }));
         if (profile.role === "admin" || profile.role === "owner") {
-          const { data: profiles } = await supabase!.from("profiles").select("id, full_name, role, account_status").order("created_at", { ascending: true });
-          if (alive && profiles) setData((current) => ({ ...current, users: profiles.map((item) => ({ id: item.id, name: item.full_name, email: "", role: item.role as Role, active: item.account_status !== "banned" })) }));
+          const { data: profiles } = await supabase!.from("profiles").select("id, full_name, role").order("created_at", { ascending: true });
+          if (alive && profiles) setData((current) => ({ ...current, users: profiles.map((item) => ({ id: item.id, name: item.full_name, email: "", role: item.role as Role, active: true })) }));
         }
       }
       setAuthChecking(false);
